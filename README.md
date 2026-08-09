@@ -13,6 +13,13 @@
 
 Applies bandwidth/latency presets using macOS pf + dnctl (dummynet), for testing bad-network behaviour. Requires sudo. `off` clears the pf anchor. Stdlib only. Presets:  3g (780/330 kbps, 100ms) · slow (400/200 kbps, 300ms) · edge (240/200 kbps, 400ms) · off
 
+## Screenshot
+
+<!-- Add a screenshot at docs/screenshot.png, then uncomment:
+<p align="center"><img src="docs/screenshot.png" alt="NetworkThrottler screenshot" width="640"></p>
+-->
+_Screenshot coming soon._
+
 ## Installation
 
 Clone the private repository, then run the documented commands from its root. Install any dependencies listed under Requirements.
