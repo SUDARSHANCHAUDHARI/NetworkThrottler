@@ -11,7 +11,7 @@
 
 > ⚠️ **v1.0 — written but not yet verified on-device.** Test on your machine before relying on it.
 
-Applies bandwidth/latency presets using macOS pf + dnctl (dummynet), for testing bad-network behaviour. Requires sudo. `off` clears the pf anchor. Stdlib only. Presets:  3g (780/330 kbps, 100ms) · slow (400/200 kbps, 300ms) · edge (240/200 kbps, 400ms) · off
+Applies bandwidth/latency presets (3G, slow, edge) using macOS `pf` + `dnctl` dummynet, for testing bad-network behaviour. `off` clears the anchor. Requires `sudo`.
 
 ## Screenshot
 
