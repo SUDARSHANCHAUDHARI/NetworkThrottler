@@ -13,6 +13,7 @@ Usage:
 
 Note: This wires a dnctl pipe and a pf anchor. Review before use; it affects all traffic.
 """
+import os
 import re
 import sys
 import argparse
@@ -35,30 +36,55 @@ def sh(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
 
+def run(cmd, **kw):
+    """sh() that raises with the tool's own message when the step fails."""
+    r = sh(cmd, **kw)
+    if r.returncode != 0:
+        raise RuntimeError(f"{' '.join(cmd)} failed (exit {r.returncode}): {(r.stderr or r.stdout).strip()}")
+    return r
+
+
 def apply(preset):
     p = PRESETS[preset]
-    # dummynet pipe 1
-    sh(["dnctl", "pipe", "1", "config", "bw", p["bw"], "delay", str(p["delay"])])
-    # `quick` is required: without it the rules load but traffic is not delayed (verified live 2026-10-18)
-    anchor_rules = "dummynet out quick all pipe 1\ndummynet in quick all pipe 1\n"
-    # load anchor rules only; the system ruleset stays as loaded
-    sh(["pfctl", "-a", ANCHOR, "-f", "-"], input=anchor_rules)
-    # take a pf enable reference; pf stays on only while some holder keeps one
-    if not TOKEN.exists():
-        r = sh(["pfctl", "-E"])
-        m = re.search(r"Token\s*:\s*(\d+)", r.stdout + r.stderr)
-        if m:
+    try:
+        # dummynet pipe 1
+        run(["dnctl", "pipe", "1", "config", "bw", p["bw"], "delay", str(p["delay"])])
+        # `quick` is required: without it the rules load but traffic is not delayed (verified live 2026-10-18)
+        anchor_rules = "dummynet out quick all pipe 1\ndummynet in quick all pipe 1\n"
+        # load anchor rules only; the system ruleset stays as loaded
+        run(["pfctl", "-a", ANCHOR, "-f", "-"], input=anchor_rules)
+        # take a pf enable reference; pf stays on only while some holder keeps one
+        if not TOKEN.exists():
+            r = run(["pfctl", "-E"])
+            m = re.search(r"Token\s*:\s*(\d+)", r.stdout + r.stderr)
+            if not m:
+                raise RuntimeError("pfctl -E gave no enable token")
             TOKEN.write_text(m.group(1))
+    except (RuntimeError, OSError) as e:
+        # never leave half-applied rules (and throttled traffic) behind a failed run
+        off(quiet=True)
+        sys.exit(f"  ✗ {e}\n  throttle rolled back")
     print(f"  ✓ throttle '{preset}' applied ({p['bw']}, {p['delay']}ms). Run 'off' to clear.")
 
 
-def off():
-    sh(["pfctl", "-a", ANCHOR, "-F", "all"])
-    sh(["dnctl", "-q", "flush"])
+def off(quiet=False):
+    # every step runs even if an earlier one fails, so as much as possible is cleared
+    errors = []
+    for cmd in (["pfctl", "-a", ANCHOR, "-F", "all"], ["dnctl", "-q", "flush"]):
+        r = sh(cmd)
+        if r.returncode != 0:
+            errors.append(f"{' '.join(cmd)} (exit {r.returncode}): {(r.stderr or r.stdout).strip()}")
     # release only our reference; pf is disabled only if nothing else holds one
     if TOKEN.exists():
-        sh(["pfctl", "-X", TOKEN.read_text().strip()])
+        token = TOKEN.read_text().strip()
+        r = sh(["pfctl", "-X", token])
+        if r.returncode != 0:
+            errors.append(f"pfctl -X {token} (exit {r.returncode}): {(r.stderr or r.stdout).strip()}")
         TOKEN.unlink()
+    if quiet:
+        return
+    if errors:
+        sys.exit("  ✗ clear incomplete:\n    " + "\n    ".join(errors))
     print("  ✓ throttle cleared")
 
 
@@ -68,6 +94,8 @@ def main():
     ap = argparse.ArgumentParser(description="NetworkThrottler — pf/dnctl presets")
     ap.add_argument("preset", choices=list(PRESETS) + ["off"])
     a = ap.parse_args()
+    if os.geteuid() != 0:
+        sys.exit("  ✗ needs root: run with sudo")
     if a.preset == "off":
         off()
     else:
