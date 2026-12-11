@@ -5,13 +5,13 @@ network_throttler.py — NetworkThrottler (SudarshanTechLabs)   [verified live 2
 Applies bandwidth/latency presets using macOS pf + dnctl (dummynet), for testing bad-network
 behaviour. Requires sudo. `off` clears the pf anchor. Stdlib only.
 
-Presets:  3g (780/330 kbps, 100ms) · slow (400/200 kbps, 300ms) · edge (240/200 kbps, 400ms) · off
+Presets (down/up, added round-trip):  3g (780/330 kbps, 100ms) · slow (400/200 kbps, 300ms) · edge (240/200 kbps, 400ms) · off
 
 Usage:
   sudo python3 network_throttler.py 3g|slow|edge|off
   python3 network_throttler.py --about
 
-Note: This wires a dnctl pipe and a pf anchor. Review before use; it affects all traffic.
+Note: This wires two dnctl pipes (down/up) and a pf anchor. Review before use; it affects all traffic.
 """
 import os
 import re
@@ -23,10 +23,11 @@ from pathlib import Path
 # Nested under com.apple/* so the stock /etc/pf.conf evaluates it; the main ruleset is never replaced.
 ANCHOR = "com.apple/netthrottle"
 TOKEN = Path("/var/run/netthrottle.pftoken")  # pf enable reference from `pfctl -E`, released on off
+# delay is the added round-trip time; each direction's pipe gets half of it
 PRESETS = {
-    "3g":   {"bw": "780Kbit/s", "delay": 100},
-    "slow": {"bw": "400Kbit/s", "delay": 300},
-    "edge": {"bw": "240Kbit/s", "delay": 400},
+    "3g":   {"down": "780Kbit/s", "up": "330Kbit/s", "delay": 100},
+    "slow": {"down": "400Kbit/s", "up": "200Kbit/s", "delay": 300},
+    "edge": {"down": "240Kbit/s", "up": "200Kbit/s", "delay": 400},
 }
 ABOUT = ("\n  NetworkThrottler v1.0\n  Author:  Sudarshan Chaudhari\n  Company: SudarshanTechLabs\n"
          "  © 2026 SudarshanTechLabs. All rights reserved.\n  sunny.sudarshan@gmail.com\n")
@@ -47,10 +48,12 @@ def run(cmd, **kw):
 def apply(preset):
     p = PRESETS[preset]
     try:
-        # dummynet pipe 1
-        run(["dnctl", "pipe", "1", "config", "bw", p["bw"], "delay", str(p["delay"])])
+        # dummynet pipe 1 = download (in), pipe 2 = upload (out)
+        half = str(p["delay"] // 2)
+        run(["dnctl", "pipe", "1", "config", "bw", p["down"], "delay", half])
+        run(["dnctl", "pipe", "2", "config", "bw", p["up"], "delay", half])
         # `quick` is required: without it the rules load but traffic is not delayed (verified live 2026-10-18)
-        anchor_rules = "dummynet out quick all pipe 1\ndummynet in quick all pipe 1\n"
+        anchor_rules = "dummynet out quick all pipe 2\ndummynet in quick all pipe 1\n"
         # load anchor rules only; the system ruleset stays as loaded
         run(["pfctl", "-a", ANCHOR, "-f", "-"], input=anchor_rules)
         # take a pf enable reference; pf stays on only while some holder keeps one
@@ -64,7 +67,7 @@ def apply(preset):
         # never leave half-applied rules (and throttled traffic) behind a failed run
         off(quiet=True)
         sys.exit(f"  ✗ {e}\n  throttle rolled back")
-    print(f"  ✓ throttle '{preset}' applied ({p['bw']}, {p['delay']}ms). Run 'off' to clear.")
+    print(f"  ✓ throttle '{preset}' applied ({p['down']} down / {p['up']} up, {p['delay']}ms RTT). Run 'off' to clear.")
 
 
 def off(quiet=False):
