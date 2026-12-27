@@ -30,7 +30,7 @@ PRESETS = {
     "edge": {"down": "240Kbit/s", "up": "200Kbit/s", "delay": 400},
 }
 ABOUT = ("\n  NetworkThrottler v1.0\n  Author:  Sudarshan Chaudhari\n  Company: SudarshanTechLabs\n"
-         "  © 2026 SudarshanTechLabs. All rights reserved.\n  sunny.sudarshan@gmail.com\n")
+         "  © 2026 SudarshanTechLabs. MIT License.\n  sunny.sudarshan@gmail.com\n")
 
 
 def sh(cmd, **kw):
